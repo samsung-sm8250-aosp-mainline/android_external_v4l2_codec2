@@ -307,6 +307,8 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
     }
 
     const ui::Size codedSize(format->fmt.pix_mp.width, format->fmt.pix_mp.height);
+    // Iris resets the stream crop to the coded dimensions on CAPTURE S_FMT.
+    const Rect streamCrop = getVisibleRect(codedSize);
     if (!setupOutputFormat(codedSize, format->fmt.pix_mp.pixelformat)) {
         return false;
     }
@@ -316,7 +318,9 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
         return false;
     }
     mCodedSize.set(adjustedFormat->fmt.pix_mp.width, adjustedFormat->fmt.pix_mp.height);
-    mVisibleRect = getVisibleRect(mCodedSize);
+    mVisibleRect = contains(Rect(mCodedSize.width, mCodedSize.height), streamCrop)
+                           ? streamCrop
+                           : getVisibleRect(mCodedSize);
 
     ALOGI("Need %zu output buffers. coded size: %s, visible rect: %s", *numOutputBuffers,
           toString(mCodedSize).c_str(), toString(mVisibleRect).c_str());
@@ -949,7 +953,7 @@ Rect V4L2Decoder::getVisibleRect(const ui::Size& codedSize) {
     ALOGV("%s()", __func__);
     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
 
-    struct v4l2_rect* visible_rect = nullptr;
+    struct v4l2_rect visible_rect;
     struct v4l2_selection selection_arg;
     memset(&selection_arg, 0, sizeof(selection_arg));
     selection_arg.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -957,7 +961,7 @@ Rect V4L2Decoder::getVisibleRect(const ui::Size& codedSize) {
 
     if (mDevice->ioctl(VIDIOC_G_SELECTION, &selection_arg) == 0) {
         ALOGV("VIDIOC_G_SELECTION is supported");
-        visible_rect = &selection_arg.r;
+        visible_rect = selection_arg.r;
     } else {
         ALOGV("Fallback to VIDIOC_G_CROP");
         struct v4l2_crop crop_arg;
@@ -968,11 +972,11 @@ Rect V4L2Decoder::getVisibleRect(const ui::Size& codedSize) {
             ALOGW("ioctl() VIDIOC_G_CROP failed");
             return Rect(codedSize.width, codedSize.height);
         }
-        visible_rect = &crop_arg.c;
+        visible_rect = crop_arg.c;
     }
 
-    Rect rect(visible_rect->left, visible_rect->top, visible_rect->left + visible_rect->width,
-              visible_rect->top + visible_rect->height);
+    Rect rect(visible_rect.left, visible_rect.top, visible_rect.left + visible_rect.width,
+              visible_rect.top + visible_rect.height);
     ALOGV("visible rectangle is %s", toString(rect).c_str());
     if (!contains(Rect(codedSize.width, codedSize.height), rect)) {
         ALOGW("visible rectangle %s is not inside coded size %s", toString(rect).c_str(),
