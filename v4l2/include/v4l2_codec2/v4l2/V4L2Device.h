@@ -472,7 +472,8 @@ public:
     std::vector<C2Config::profile_t> queryC2Profiles(uint32_t pixFmt);
 
     // Queries supported pixel format for a |bufType| queue type
-    std::vector<uint32_t> enumerateSupportedPixelformats(v4l2_buf_type bufType);
+    std::vector<uint32_t> enumerateSupportedPixelformats(v4l2_buf_type bufType,
+                                                        uint32_t requiredFlags = 0);
 
     // Queries supported levels for |videoCodecType|
     std::vector<C2Config::level_t> enumerateSupportedDecodeLevels(VideoCodec videoCodecType);

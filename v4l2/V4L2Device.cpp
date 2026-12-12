@@ -12,6 +12,7 @@
 #include <linux/v4l2-controls.h>
 #include <v4l2_codec2/v4l2/V4L2Device.h>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <linux/media.h>
@@ -24,6 +25,7 @@
 #include <utils/Trace.h>
 
 #include <algorithm>
+#include <charconv>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -2205,7 +2207,8 @@ void V4L2Device::getSupportedResolution(uint32_t pixelFormat, ui::Size* minResol
     }
 }
 
-std::vector<uint32_t> V4L2Device::enumerateSupportedPixelformats(v4l2_buf_type bufType) {
+std::vector<uint32_t> V4L2Device::enumerateSupportedPixelformats(v4l2_buf_type bufType,
+                                                                uint32_t requiredFlags) {
     std::vector<uint32_t> pixelFormats;
 
     v4l2_fmtdesc fmtDesc;
@@ -2213,6 +2216,7 @@ std::vector<uint32_t> V4L2Device::enumerateSupportedPixelformats(v4l2_buf_type b
     fmtDesc.type = bufType;
 
     for (; ioctl(VIDIOC_ENUM_FMT, &fmtDesc) == 0; ++fmtDesc.index) {
+        if ((fmtDesc.flags & requiredFlags) != requiredFlags) continue;
         ALOGV("Found %s (0x%" PRIx32 ")", fmtDesc.description, fmtDesc.pixelformat);
         pixelFormats.push_back(fmtDesc.pixelformat);
     }
@@ -2519,7 +2523,9 @@ bool V4L2Device::hasCapabilities(uint32_t capabilities) {
         return false;
     }
 
-    return (caps.capabilities & capabilities) == capabilities;
+    const uint32_t flags = (caps.capabilities & V4L2_CAP_DEVICE_CAPS) ? caps.device_caps
+                                                                     : caps.capabilities;
+    return (flags & capabilities) == capabilities;
 }
 
 bool V4L2Device::openDevicePath(const std::string& path, Type /*type*/) {
@@ -2539,8 +2545,6 @@ void V4L2Device::closeDevice() {
 
 // static
 const V4L2Device::DeviceInfos& V4L2Device::getDeviceInfosForType(V4L2Device::Type type) {
-    // video input/output devices are registered as /dev/videoX in V4L2.
-    static constexpr const char* kVideoDevicePattern = "/dev/video";
     static const DeviceInfos sNoDevices = {};
     static std::mutex sDeviceInfosCacheLock;
     static std::map<Type, DeviceInfos> sDeviceInfosCache;
@@ -2563,16 +2567,32 @@ const V4L2Device::DeviceInfos& V4L2Device::getDeviceInfosForType(V4L2Device::Typ
         return sNoDevices;
     }
 
+    // Camera nodes can occupy the lower indices before the codec registers.
+    DIR* dir = opendir("/dev");
+    if (!dir) return sNoDevices;
+    std::set<unsigned int> indices;
+    while (auto* entry = readdir(dir)) {
+        const char* name = entry->d_name;
+        if (strncmp(name, "video", 5) != 0) continue;
+        const char* end = name + strlen(name);
+        unsigned int index;
+        auto result = std::from_chars(name + 5, end, index);
+        if (result.ec == std::errc() && result.ptr == end) indices.insert(index);
+    }
+    closedir(dir);
+
     DeviceInfos deviceInfos;
-    for (int i = 0; i < 10; ++i) {
-        std::string path = base::StringPrintf("%s%d", kVideoDevicePattern, i);
+    for (unsigned int index : indices) {
+        std::string path = base::StringPrintf("/dev/video%u", index);
 
         scoped_refptr<V4L2Device> device = V4L2Device::create();
-        if (!device->openDevicePath(path, type)) {
+        if (!device->openDevicePath(path, type) ||
+            !device->hasCapabilities(V4L2_CAP_VIDEO_M2M_MPLANE | V4L2_CAP_STREAMING)) {
             continue;
         }
 
-        const auto& supportedPixelformats = device->enumerateSupportedPixelformats(bufType);
+        const auto& supportedPixelformats =
+                device->enumerateSupportedPixelformats(bufType, V4L2_FMT_FLAG_COMPRESSED);
         if (!supportedPixelformats.empty()) {
             ALOGV("Found device: %s", path.c_str());
             deviceInfos.push_back(std::make_pair(path, supportedPixelformats));
@@ -2581,6 +2601,7 @@ const V4L2Device::DeviceInfos& V4L2Device::getDeviceInfosForType(V4L2Device::Typ
         device->closeDevice();
     }
 
+    if (deviceInfos.empty()) return sNoDevices;
     sDeviceInfosCache[type] = deviceInfos;
 
     return sDeviceInfosCache[type];
