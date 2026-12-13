@@ -33,9 +33,10 @@ constexpr size_t kNumExtraOutputBuffers = 4;
 
 bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec) {
     C2ReadView view = input.map().get();
+    if (view.capacity() == 0) {
+        return false;
+    }
     const uint8_t* pos = view.data();
-    // frame type takes the (2) position in first byte of VP9  uncompressed header
-    const uint8_t kVP9FrameTypeMask = 0x4;
     // frame type takes the (0) position in first byte of VP8 uncompressed header
     const uint8_t kVP8FrameTypeMask = 0x1;
 
@@ -50,9 +51,21 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
     }
     // For VP8 and VP9 it is assumed that the input buffer contains a single
     // frame that is not fragmented.
-    case VideoCodec::VP9:
+    case VideoCodec::VP9: {
+        const uint8_t hdr = pos[0];
+        if ((hdr & 0xc0) != 0x80) {
+            return false;
+        }
+        const uint8_t profile = ((hdr >> 5) & 0x1) | (((hdr >> 4) & 0x1) << 1);
+        const bool showExistingFrame =
+                (profile == 3) ? ((hdr & 0x04) != 0) : ((hdr & 0x08) != 0);
+        if (showExistingFrame) {
+            return false;
+        }
+        const uint8_t frameTypeMask = (profile == 3) ? 0x02 : 0x04;
         // 0 - key frame; 1 - interframe
-        return ((pos[0] & kVP9FrameTypeMask) == 0);
+        return (hdr & frameTypeMask) == 0;
+    }
     case VideoCodec::VP8:
         // 0 - key frame; 1 - interframe;
         return ((pos[0] & kVP8FrameTypeMask) == 0);
