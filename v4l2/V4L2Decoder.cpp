@@ -344,6 +344,7 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
 
     mFrameAtDevice.clear();
     mBlockIdToV4L2Id.clear();
+    mBlockIdLru.clear();
     while (!mReuseFrameQueue.empty()) {
         mReuseFrameQueue.pop();
     }
@@ -893,17 +894,36 @@ void V4L2Decoder::onVideoFrameReady(
             tryFetchVideoFrame();
             return;
         }
+        mBlockIdLru.remove(blockId);
+        mBlockIdLru.push_back(blockId);
     } else if (mBlockIdToV4L2Id.size() < mOutputQueue->allocatedBuffersCount()) {
         // If this is the first time we see this block, give it the next
         // available V4L2 buffer.
         const size_t v4l2BufferId = mBlockIdToV4L2Id.size();
         mBlockIdToV4L2Id.emplace(blockId, v4l2BufferId);
+        mBlockIdLru.push_back(blockId);
         outputBuffer = mOutputQueue->getFreeBuffer(v4l2BufferId);
         ALOG_ASSERT(v4l2BufferId == outputBuffer->bufferId());
     } else {
-        // If this happens, this is a bug in VideoFramePool. It should never
-        // provide more blocks than we have V4L2 buffers.
-        ALOGE("Got more different blocks than we have V4L2 buffers for.");
+        // Recycle the least-recently-used free V4L2 slot when the block pool
+        // issues new buffer IDs (for example across setOutputSurface transitions).
+        for (auto lruIt = mBlockIdLru.begin(); lruIt != mBlockIdLru.end(); ++lruIt) {
+            auto mapIt = mBlockIdToV4L2Id.find(*lruIt);
+            if (mapIt == mBlockIdToV4L2Id.end()) continue;
+            if (mFrameAtDevice.find(mapIt->second) != mFrameAtDevice.end()) continue;
+            outputBuffer = mOutputQueue->getFreeBuffer(mapIt->second);
+            if (outputBuffer) {
+                const size_t v4l2BufferId = mapIt->second;
+                mBlockIdToV4L2Id.erase(mapIt);
+                mBlockIdLru.erase(lruIt);
+                mBlockIdToV4L2Id.emplace(blockId, v4l2BufferId);
+                mBlockIdLru.push_back(blockId);
+                break;
+            }
+        }
+        if (!outputBuffer) {
+            ALOGE("Got more different blocks than we have V4L2 buffers for.");
+        }
     }
 
     if (!outputBuffer) {

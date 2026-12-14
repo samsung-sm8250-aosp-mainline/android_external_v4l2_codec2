@@ -60,19 +60,10 @@ private:
     void getVideoFrameTask();
     void onVideoFrameReady(std::optional<FrameWithBlockId> frameWithBlockId);
 
-    // Returns true if a buffer shall not be handed to client.
-    bool shouldDropBuffer(uint32_t bufferId);
-
     static std::optional<uint32_t> getBufferIdFromGraphicBlock(C2BlockPool& blockPool,
                                                                const C2Block2D& block);
 
     std::shared_ptr<C2BlockPool> mBlockPool;
-
-    // Holds the number of maximum amount of buffers that VideoFramePool
-    // should provide to client.
-    size_t mMaxBufferCount;
-    // Contains known buffer ids that are valid for the pool.
-    std::set<uint32_t> mBuffers;
 
     const ui::Size mSize;
     const HalPixelFormat mPixelFormat;

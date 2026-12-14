@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include <cstdint>
+#include <list>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -153,6 +154,7 @@ private:
     // buffers. This maintains an association between a block ID and a specific
     // V4L2 buffer index.
     std::map<size_t, size_t> mBlockIdToV4L2Id;
+    std::list<size_t> mBlockIdLru;
 
     State mState = State::Idle;
 
