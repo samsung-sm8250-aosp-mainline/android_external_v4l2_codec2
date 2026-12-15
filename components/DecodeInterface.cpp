@@ -470,7 +470,7 @@ uint32_t DecodeInterface::getOutputDelay(VideoCodec codec) {
         return 3;
     case VideoCodec::VP9:
         // Reference: https://www.webmproject.org/vp9/levels/
-        return 8;
+        return 13;
     case VideoCodec::AV1:
         // Reference: TOTAL_REFS_PER_FRAME at
         // https://aomediacodec.github.io/av1-spec/#symbols-and-abbreviated-terms
