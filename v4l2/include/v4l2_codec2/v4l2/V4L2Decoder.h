@@ -144,6 +144,10 @@ private:
     ErrorCB mErrorCb;
     // Number of frames dropped since the last frame sent to the client, for logging.
     size_t mNumDroppedFrames = 0;
+    // Output buffers the device has returned empty and flagged as errors in a row, without a
+    // decoded frame in between. A driver whose session has failed bounces every buffer queued
+    // to it this way at once, and recycling them would never end.
+    size_t mConsecutiveErrorBuffers = 0;
 
     ui::Size mCodedSize;
     Rect mVisibleRect;

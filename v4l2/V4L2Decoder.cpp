@@ -28,6 +28,15 @@
 #include <v4l2_codec2/plugin_store/DmabufHelpers.h>
 
 namespace android {
+namespace {
+
+// More empty output buffers flagged as errors in a row than any stream, however damaged, gives
+// between two decoded frames: about 30 seconds at 30 fps. A session the driver has put in its
+// error state returns thousands of them a second, so the limit is reached within a moment.
+constexpr size_t kMaxConsecutiveErrorBuffers = 1000;
+
+}  // namespace
+
 
 namespace {
 
@@ -599,6 +608,8 @@ void V4L2Decoder::flush() {
         std::move(mDrainCb).Run(VideoDecoder::DecodeStatus::kAborted);
     }
 
+    mConsecutiveErrorBuffers = 0;
+
     // Streamoff both V4L2 queues to drop input and output buffers.
     const bool isOutputStreaming = mOutputQueue->isStreaming();
     mDevice->stopPolling();
@@ -716,6 +727,7 @@ void V4L2Decoder::serviceDeviceTask(bool event) {
         mFrameAtDevice.erase(it);
 
         if (bytesUsed > 0) {
+            mConsecutiveErrorBuffers = 0;
             if (mNumDroppedFrames > 0) {
                 ALOGW("Dropped %zu frames that failed to decode", mNumDroppedFrames);
                 mNumDroppedFrames = 0;
@@ -728,6 +740,13 @@ void V4L2Decoder::serviceDeviceTask(bool event) {
             // A frame that failed to decode comes back empty and, with some drivers, without the
             // timestamp of its bitstream buffer. Let the client find the work it belonged to.
             if (dequeuedBuffer->isError() && !isLast) {
+                if (++mConsecutiveErrorBuffers > kMaxConsecutiveErrorBuffers) {
+                    ALOGE("The device returned %zu empty output buffers with errors in a row "
+                          "without decoding a frame, giving up",
+                          mConsecutiveErrorBuffers);
+                    onError();
+                    return;
+                }
                 mNumDroppedFrames++;
                 mDropFrameCb.Run();
             }
