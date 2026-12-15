@@ -42,7 +42,8 @@ public:
     static std::unique_ptr<VideoDecoder> Create(
             uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
             const size_t minNumOutputBuffers, GetPoolCB getPoolCB, OutputCB outputCb,
-            ErrorCB errorCb, scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure);
+            DropFrameCB dropFrameCb, ErrorCB errorCb,
+            scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure);
     ~V4L2Decoder() override;
 
     void decode(std::unique_ptr<ConstBitstreamBuffer> buffer, DecodeCB decodeCb) override;
@@ -73,7 +74,7 @@ private:
     V4L2Decoder(uint32_t debugStreamId, scoped_refptr<::base::SequencedTaskRunner> taskRunner);
     bool start(const VideoCodec& codec, const size_t inputBufferSize,
                const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
-               ErrorCB errorCb, bool isSecure);
+               DropFrameCB dropFrameCb, ErrorCB errorCb, bool isSecure);
     bool setupInputFormat(const uint32_t inputPixelFormat, const size_t inputBufferSize);
 
     // Sets minimal resolution and allocates minimal amount of output buffers for
@@ -138,8 +139,11 @@ private:
     uint32_t mOutputDelay = 0;
     GetPoolCB mGetPoolCb;
     OutputCB mOutputCb;
+    DropFrameCB mDropFrameCb;
     DecodeCB mDrainCb;
     ErrorCB mErrorCb;
+    // Number of frames dropped since the last frame sent to the client, for logging.
+    size_t mNumDroppedFrames = 0;
 
     ui::Size mCodedSize;
     Rect mVisibleRect;

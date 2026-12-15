@@ -32,6 +32,9 @@ public:
             uint32_t outputDelay)>;
     using DecodeCB = ::base::OnceCallback<void(DecodeStatus)>;
     using OutputCB = ::base::RepeatingCallback<void(std::unique_ptr<VideoFrame>)>;
+    // Called when the decoder drops a frame it failed to decode. The decoder cannot tell which
+    // bitstream buffer the frame belonged to.
+    using DropFrameCB = ::base::RepeatingCallback<void()>;
     using ErrorCB = ::base::RepeatingCallback<void()>;
 
     virtual ~VideoDecoder();

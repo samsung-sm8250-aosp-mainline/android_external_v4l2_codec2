@@ -252,6 +252,7 @@ void DecodeComponent::stopTask() {
     mIsDraining = false;
     mOutputDelay = 0;
     mOutputDelayChanged = false;
+    mNumDroppedFrames = 0;
 
     releaseTask();
 }
@@ -551,16 +552,26 @@ void DecodeComponent::onOutputFrameReady(std::unique_ptr<VideoFrame> frame) {
     work->worklets.front()->output.buffers.emplace_back(std::move(buffer));
 
     // Check no-show frame by timestamps for VP8/VP9 cases before reporting the current work.
+    // Frames come out in display order, so after a dropped frame the same check finds the works
+    // that will never get an output buffer.
     if (mIntfImpl->getVideoCodec() == VideoCodec::VP8 ||
-        mIntfImpl->getVideoCodec() == VideoCodec::VP9) {
-        detectNoShowFrameWorksAndReportIfFinished(work->input.ordinal);
+        mIntfImpl->getVideoCodec() == VideoCodec::VP9 || mNumDroppedFrames > 0) {
+        const size_t found = detectNoShowFrameWorksAndReportIfFinished(work->input.ordinal);
+        mNumDroppedFrames -= std::min(found, mNumDroppedFrames);
     }
 
     mOutputBitstreamIds.push(bitstreamId);
     pumpReportWork();
 }
 
-void DecodeComponent::detectNoShowFrameWorksAndReportIfFinished(
+void DecodeComponent::onFrameDropped() {
+    ALOGV("%s()", __func__);
+    ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
+
+    mNumDroppedFrames++;
+}
+
+size_t DecodeComponent::detectNoShowFrameWorksAndReportIfFinished(
         const C2WorkOrdinalStruct& currOrdinal) {
     ATRACE_CALL();
     ALOGV("%s()", __func__);
@@ -589,6 +600,7 @@ void DecodeComponent::detectNoShowFrameWorksAndReportIfFinished(
 
     // Try to report works with no-show frame.
     for (const int32_t bitstreamId : noShowFrameBitstreamIds) reportWorkIfFinished(bitstreamId);
+    return noShowFrameBitstreamIds.size();
 }
 
 void DecodeComponent::pumpReportWork() {
@@ -723,6 +735,7 @@ void DecodeComponent::flushTask() {
 
     mDecoder->flush();
     reportAbandonedWorks();
+    mNumDroppedFrames = 0;
 
     // Pending EOS work will be abandoned here due to component flush if any.
     mIsDraining = false;

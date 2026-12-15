@@ -74,10 +74,12 @@ protected:
                                                       HalPixelFormat pixelFormat,
                                                       size_t numBuffers, uint32_t outputDelay);
     // Detect and report works with no-show frame, only used at VP8 and VP9.
-    void detectNoShowFrameWorksAndReportIfFinished(const C2WorkOrdinalStruct& currOrdinal);
+    // Returns the number of works found to have no output frame.
+    size_t detectNoShowFrameWorksAndReportIfFinished(const C2WorkOrdinalStruct& currOrdinal);
 
     // Finish callbacks of each method.
     void onOutputFrameReady(std::unique_ptr<VideoFrame> frame);
+    void onFrameDropped();
     void onDecodeDone(int32_t bitstreamId, VideoDecoder::DecodeStatus status);
     void onDrainDone(VideoDecoder::DecodeStatus status);
     void onFlushDone();
@@ -125,6 +127,11 @@ protected:
     // It is sent to the framework with the next reported work while |mOutputDelayChanged| is set.
     uint32_t mOutputDelay = 0;
     bool mOutputDelayChanged = false;
+
+    // Frames the decoder dropped without telling which works they belonged to. Until as many
+    // works are found, every output frame completes the earlier works still waiting for theirs.
+    // The decoder may drop a frame before it outputs frames that are displayed earlier.
+    size_t mNumDroppedFrames = 0;
 
     // The mutex lock to synchronize start/stop/reset/release calls.
     std::mutex mStartStopLock;

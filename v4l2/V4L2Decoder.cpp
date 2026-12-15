@@ -103,12 +103,14 @@ bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec
 // static
 std::unique_ptr<VideoDecoder> V4L2Decoder::Create(
         uint32_t debugStreamId, const VideoCodec& codec, const size_t inputBufferSize,
-        const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb, ErrorCB errorCb,
+        const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
+        DropFrameCB dropFrameCb, ErrorCB errorCb,
         scoped_refptr<::base::SequencedTaskRunner> taskRunner, bool isSecure) {
     std::unique_ptr<V4L2Decoder> decoder =
             ::base::WrapUnique<V4L2Decoder>(new V4L2Decoder(debugStreamId, taskRunner));
     if (!decoder->start(codec, inputBufferSize, minNumOutputBuffers, std::move(getPoolCb),
-                        std::move(outputCb), std::move(errorCb), isSecure)) {
+                        std::move(outputCb), std::move(dropFrameCb), std::move(errorCb),
+                        isSecure)) {
         return nullptr;
     }
     return decoder;
@@ -150,7 +152,7 @@ V4L2Decoder::~V4L2Decoder() {
 
 bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
                         const size_t minNumOutputBuffers, GetPoolCB getPoolCb, OutputCB outputCb,
-                        ErrorCB errorCb, bool isSecure) {
+                        DropFrameCB dropFrameCb, ErrorCB errorCb, bool isSecure) {
     ATRACE_CALL();
     ALOGV("%s(codec=%s, inputBufferSize=%zu, minNumOutputBuffers=%zu)", __func__,
           VideoCodecToString(codec), inputBufferSize, minNumOutputBuffers);
@@ -159,6 +161,7 @@ bool V4L2Decoder::start(const VideoCodec& codec, const size_t inputBufferSize,
     mMinNumOutputBuffers = minNumOutputBuffers;
     mGetPoolCb = std::move(getPoolCb);
     mOutputCb = std::move(outputCb);
+    mDropFrameCb = std::move(dropFrameCb);
     mErrorCb = std::move(errorCb);
     mCodec = codec;
     mIsSecure = isSecure;
@@ -713,11 +716,22 @@ void V4L2Decoder::serviceDeviceTask(bool event) {
         mFrameAtDevice.erase(it);
 
         if (bytesUsed > 0) {
+            if (mNumDroppedFrames > 0) {
+                ALOGW("Dropped %zu frames that failed to decode", mNumDroppedFrames);
+                mNumDroppedFrames = 0;
+            }
             ALOGV("Send output frame(bitstreamId=%d) to client", bitstreamId);
             frame->setBitstreamId(bitstreamId);
             frame->setVisibleRect(mVisibleRect);
             mOutputCb.Run(std::move(frame));
         } else {
+            // A frame that failed to decode comes back empty and, with some drivers, without the
+            // timestamp of its bitstream buffer. Let the client find the work it belonged to.
+            if (dequeuedBuffer->isError() && !isLast) {
+                mNumDroppedFrames++;
+                mDropFrameCb.Run();
+            }
+
             // Workaround(b/168750131): If the buffer is not enqueued before the next drain is done,
             // then the driver will fail to notify EOS. So we recycle the buffer immediately.
             ALOGV("Recycle empty buffer %zu back to V4L2 output queue.", bufferId);

@@ -95,6 +95,8 @@ void V4L2DecodeComponent::startTask(c2_status_t* status, ::base::WaitableEvent* 
                                                          ::base::Unretained(this)),
                                    ::base::BindRepeating(&V4L2DecodeComponent::onOutputFrameReady,
                                                          ::base::Unretained(this)),
+                                   ::base::BindRepeating(&V4L2DecodeComponent::onFrameDropped,
+                                                         ::base::Unretained(this)),
                                    ::base::BindRepeating(&V4L2DecodeComponent::reportError,
                                                          ::base::Unretained(this), C2_CORRUPTED),
                                    mDecoderTaskRunner, mIsSecure);

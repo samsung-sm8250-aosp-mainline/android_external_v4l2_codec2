@@ -161,6 +161,8 @@ public:
     bool isLast() const;
     // Returns whether the V4L2_BUF_FLAG_KEYFRAME flag is set for this buffer.
     bool isKeyframe() const;
+    // Returns whether the V4L2_BUF_FLAG_ERROR flag is set for this buffer.
+    bool isError() const;
     // Return the timestamp set by the driver on this buffer.
     struct timeval getTimeStamp() const;
     // Returns the number of planes in this buffer.
