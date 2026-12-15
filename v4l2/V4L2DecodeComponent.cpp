@@ -23,20 +23,11 @@ namespace {
 // This function returns the minimum number of output buffers to prevent the buffers from being
 // exhausted before CCBC pauses sending input buffers.
 size_t getMinNumOutputBuffers(VideoCodec codec) {
-    // The constant values copied from CCodecBufferChannel.cpp.
-    // (b/184020290): Check the value still sync when seeing error message from CCodec:
-    // "previous call to queue exceeded timeout".
+    // CCodecBufferChannel sets mRenderingDepth = 0 on Android 17 and commits
+    // maxDequeueCount = outputDelay + kSmoothnessFactor.
     constexpr size_t kSmoothnessFactor = 4;
-    constexpr size_t kRenderingDepth = 3;
-    // Extra number of needed output buffers for V4L2Decoder.
-    constexpr size_t kExtraNumOutputBuffersForDecoder = 2;
 
-    // The total needed number of output buffers at pipeline are:
-    // - MediaCodec output slots: output delay + kSmoothnessFactor
-    // - Surface: kRenderingDepth
-    // - Component: kExtraNumOutputBuffersForDecoder
-    return DecodeInterface::getOutputDelay(codec) + kSmoothnessFactor + kRenderingDepth +
-           kExtraNumOutputBuffersForDecoder;
+    return DecodeInterface::getOutputDelay(codec) + kSmoothnessFactor;
 }
 }  // namespace
 
