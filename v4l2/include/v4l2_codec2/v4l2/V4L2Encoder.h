@@ -159,6 +159,8 @@ private:
     uint32_t mKeyFramePeriod = 0;
     // Key frame counter, a key frame will be requested each time it reaches zero.
     uint32_t mKeyFrameCounter = 0;
+    // Whether the device can be asked for a key frame. If not, the GOP size sets the period.
+    bool mForceKeyFrameSupported = true;
 
     // Whether we need to manually cache and prepend SPS and PPS to IDR frames.
     bool mInjectParamsBeforeIDR = false;
