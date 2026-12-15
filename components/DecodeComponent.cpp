@@ -12,6 +12,7 @@
 #include <linux/videodev2.h>
 #include <stdint.h>
 
+#include <algorithm>
 #include <memory>
 
 #include <C2.h>
@@ -175,7 +176,8 @@ c2_status_t DecodeComponent::start() {
 
 std::unique_ptr<VideoFramePool> DecodeComponent::getVideoFramePool(const ui::Size& size,
                                                                    HalPixelFormat pixelFormat,
-                                                                   size_t numBuffers) {
+                                                                   size_t numBuffers,
+                                                                   uint32_t outputDelay) {
     ALOGV("%s()", __func__);
     ALOG_ASSERT(mDecoderTaskRunner->RunsTasksInCurrentSequence());
 
@@ -192,6 +194,17 @@ std::unique_ptr<VideoFramePool> DecodeComponent::getVideoFramePool(const ui::Siz
               size.height);
         reportError(C2_BAD_VALUE);
         return nullptr;
+    }
+
+    // The framework lets the component hold only as many output buffers as the output delay
+    // allows. A device that keeps more of them queued than the declared delay would wait forever
+    // for a buffer it cannot dequeue, so raise the delay.
+    const uint32_t declaredDelay = DecodeInterface::getOutputDelay(*mIntfImpl->getVideoCodec());
+    if (outputDelay > std::max(declaredDelay, mOutputDelay)) {
+        ALOGI("Raising the output delay from %u to %u", std::max(declaredDelay, mOutputDelay),
+              outputDelay);
+        mOutputDelay = outputDelay;
+        mOutputDelayChanged = true;
     }
 
     // Get block pool ID configured from the client.
@@ -237,6 +250,8 @@ void DecodeComponent::stopTask() {
 
     reportAbandonedWorks();
     mIsDraining = false;
+    mOutputDelay = 0;
+    mOutputDelayChanged = false;
 
     releaseTask();
 }
@@ -670,6 +685,11 @@ bool DecodeComponent::reportWork(std::unique_ptr<C2Work> work) {
     if (ATRACE_ENABLED()) {
         const std::string atraceLabel = ::base::StringPrintf("#%u C2Work", mDebugStreamId);
         ATRACE_ASYNC_END(atraceLabel.c_str(), work->input.ordinal.frameIndex.peekull());
+    }
+    if (mOutputDelayChanged && !work->worklets.empty()) {
+        work->worklets.front()->output.configUpdate.push_back(
+                std::make_unique<C2PortDelayTuning::output>(mOutputDelay));
+        mOutputDelayChanged = false;
     }
     std::list<std::unique_ptr<C2Work>> finishedWorks;
     finishedWorks.emplace_back(std::move(work));

@@ -48,6 +48,9 @@ void syncDmaBufForDevice(int fd) {
 
 // Extra buffers for transmitting in the whole video pipeline.
 constexpr size_t kNumExtraOutputBuffers = 4;
+// Output buffers the decoder holds on top of those the device needs queued. Matches the extra
+// buffers V4L2DecodeComponent budgets for the decoder.
+constexpr uint32_t kNumHeldOutputBuffers = 2;
 
 bool waitForDRC(const C2ConstLinearBlock& input, std::optional<VideoCodec> codec) {
     C2ReadView view = input.map().get();
@@ -324,11 +327,13 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
 
     const std::optional<struct v4l2_format> format = getFormatInfo();
-    std::optional<size_t> numOutputBuffers = getNumOutputBuffers();
-    if (!format || !numOutputBuffers) {
+    const std::optional<size_t> minNumDeviceBuffers = getMinNumOutputBuffers();
+    if (!format || !minNumDeviceBuffers) {
         return false;
     }
-    *numOutputBuffers = std::max(*numOutputBuffers, minOutputBuffersCount);
+    mOutputDelay = *minNumDeviceBuffers + kNumHeldOutputBuffers;
+    const size_t numOutputBuffers =
+            std::max(*minNumDeviceBuffers + kNumExtraOutputBuffers, minOutputBuffersCount);
 
     if (mOutputQueue->isStreaming()) {
         mOutputQueue->streamoff();
@@ -353,7 +358,7 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
                            ? streamCrop
                            : getVisibleRect(mCodedSize);
 
-    ALOGI("Need %zu output buffers. coded size: %s, visible rect: %s", *numOutputBuffers,
+    ALOGI("Need %zu output buffers. coded size: %s, visible rect: %s", numOutputBuffers,
           toString(mCodedSize).c_str(), toString(mVisibleRect).c_str());
     if (isEmpty(mCodedSize)) {
         ALOGE("Failed to get resolution from V4L2 driver.");
@@ -368,7 +373,7 @@ bool V4L2Decoder::startOutputQueue(size_t minOutputBuffersCount, enum v4l2_memor
     }
 
     const size_t adjustedNumOutputBuffers =
-            mOutputQueue->allocateBuffers(*numOutputBuffers, memory);
+            mOutputQueue->allocateBuffers(numOutputBuffers, memory);
     if (adjustedNumOutputBuffers == 0) {
         ALOGE("Failed to allocate output buffer.");
         return false;
@@ -803,7 +808,8 @@ bool V4L2Decoder::changeResolution() {
                                           ? HalPixelFormat::YCBCR_P010
                                           : HalPixelFormat::YCBCR_420_888;
     mVideoFramePool =
-            mGetPoolCb.Run(mCodedSize, outputFormat, mOutputQueue->allocatedBuffersCount());
+            mGetPoolCb.Run(mCodedSize, outputFormat, mOutputQueue->allocatedBuffersCount(),
+                           mOutputDelay);
     if (!mVideoFramePool) {
         ALOGE("Failed to get block pool with size: %s", toString(mCodedSize).c_str());
         return false;
@@ -970,7 +976,7 @@ void V4L2Decoder::onVideoFrameReady(
     tryFetchVideoFrame();
 }
 
-std::optional<size_t> V4L2Decoder::getNumOutputBuffers() {
+std::optional<size_t> V4L2Decoder::getMinNumOutputBuffers() {
     ALOGV("%s()", __func__);
     ALOG_ASSERT(mTaskRunner->RunsTasksInCurrentSequence());
 
@@ -983,7 +989,7 @@ std::optional<size_t> V4L2Decoder::getNumOutputBuffers() {
     }
     ALOGV("%s() V4L2_CID_MIN_BUFFERS_FOR_CAPTURE returns %u", __func__, ctrl.value);
 
-    return ctrl.value + kNumExtraOutputBuffers;
+    return ctrl.value;
 }
 
 std::optional<struct v4l2_format> V4L2Decoder::getFormatInfo() {

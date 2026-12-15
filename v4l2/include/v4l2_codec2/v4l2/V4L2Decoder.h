@@ -94,7 +94,8 @@ private:
     void tryFetchVideoFrame();
     void onVideoFrameReady(std::optional<VideoFramePool::FrameWithBlockId> frameWithBlockId);
 
-    std::optional<size_t> getNumOutputBuffers();
+    // The number of output buffers the device needs queued to make progress.
+    std::optional<size_t> getMinNumOutputBuffers();
     std::optional<struct v4l2_format> getFormatInfo();
     Rect getVisibleRect(const ui::Size& codedSize);
     bool sendV4L2DecoderCmd(bool start);
@@ -133,6 +134,8 @@ private:
     size_t mNextInputBufferId = 0;
 
     size_t mMinNumOutputBuffers = 0;
+    // The output delay this decoder needs with the current output format.
+    uint32_t mOutputDelay = 0;
     GetPoolCB mGetPoolCb;
     OutputCB mOutputCb;
     DecodeCB mDrainCb;

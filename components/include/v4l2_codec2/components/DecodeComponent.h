@@ -72,7 +72,7 @@ protected:
     // Get the buffer pool.
     std::unique_ptr<VideoFramePool> getVideoFramePool(const ui::Size& size,
                                                       HalPixelFormat pixelFormat,
-                                                      size_t numBuffers);
+                                                      size_t numBuffers, uint32_t outputDelay);
     // Detect and report works with no-show frame, only used at VP8 and VP9.
     void detectNoShowFrameWorksAndReportIfFinished(const C2WorkOrdinalStruct& currOrdinal);
 
@@ -120,6 +120,11 @@ protected:
     // the drain request, and unset either after reportEOSWork() (EOS is outputted), or
     // reportAbandonedWorks() (drain is cancelled and works are abandoned).
     bool mIsDraining = false;
+
+    // The output delay the decoder needs, once it is larger than the one the interface declares.
+    // It is sent to the framework with the next reported work while |mOutputDelayChanged| is set.
+    uint32_t mOutputDelay = 0;
+    bool mOutputDelayChanged = false;
 
     // The mutex lock to synchronize start/stop/reset/release calls.
     std::mutex mStartStopLock;

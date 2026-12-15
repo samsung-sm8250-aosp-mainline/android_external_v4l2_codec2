@@ -26,8 +26,10 @@ public:
     };
     static const char* DecodeStatusToString(DecodeStatus status);
 
+    // |outputDelay| is the number of output buffers the decoder holds before it outputs a frame.
     using GetPoolCB = ::base::RepeatingCallback<std::unique_ptr<VideoFramePool>(
-            const ui::Size& size, HalPixelFormat pixelFormat, size_t numOutputBuffers)>;
+            const ui::Size& size, HalPixelFormat pixelFormat, size_t numOutputBuffers,
+            uint32_t outputDelay)>;
     using DecodeCB = ::base::OnceCallback<void(DecodeStatus)>;
     using OutputCB = ::base::RepeatingCallback<void(std::unique_ptr<VideoFrame>)>;
     using ErrorCB = ::base::RepeatingCallback<void()>;
