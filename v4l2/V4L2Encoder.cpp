@@ -7,7 +7,11 @@
 
 #include <v4l2_codec2/v4l2/V4L2Encoder.h>
 
+#include <errno.h>
+#include <linux/dma-buf.h>
 #include <stdint.h>
+#include <sys/ioctl.h>
+
 #include <algorithm>
 #include <optional>
 #include <vector>
@@ -26,6 +30,21 @@
 namespace android {
 
 namespace {
+
+// Output buffers come from a cached dmabuf heap and Codec2 reads them through a plain mmap, with no
+// DMA_BUF_IOCTL_SYNC. When the encoder does not snoop CPU caches, the CPU may then read what the
+// buffer held before. Drop the stale CPU cache lines before reading what the device wrote.
+void syncDmaBufForCpu(int fd) {
+    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+    if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
+        ALOGW("DMA_BUF_IOCTL_SYNC start failed: %d", errno);
+        return;
+    }
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
+        ALOGW("DMA_BUF_IOCTL_SYNC end failed: %d", errno);
+    }
+}
 
 // The maximum size for output buffer, which is chosen empirically for a 1080p video.
 constexpr size_t kMaxBitstreamBufferSizeInBytes = 2 * 1024 * 1024;  // 2MB
@@ -955,6 +974,7 @@ bool V4L2Encoder::dequeueOutputBuffer() {
     std::unique_ptr<BitstreamBuffer> bitstreamBuffer =
             std::move(mOutputBuffers[buffer->bufferId()]);
     if (encodedDataSize > 0) {
+        syncDmaBufForCpu(bitstreamBuffer->dmabuf->handle()->data[0]);
         if (!mInjectParamsBeforeIDR) {
             // No need to inject SPS or PPS before IDR frames, we can just return the buffer as-is.
             mOutputBufferDoneCb.Run(encodedDataSize, timestamp.InMicroseconds(),
