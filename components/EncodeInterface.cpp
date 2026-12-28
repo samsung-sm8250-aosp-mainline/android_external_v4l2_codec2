@@ -38,9 +38,8 @@ constexpr float kDefaultFrameRate = 30.0;
 // The default output bitrate in bits per second. Use the max bitrate of AVC Level1.0 as default.
 constexpr uint32_t kDefaultBitrate = 64000;
 
-// The maximal output bitrate in bits per second. It's the max bitrate of AVC Level4.1.
-// TODO: increase this in the future for supporting higher level/resolution encoding.
-constexpr uint32_t kMaxBitrate = 50000000;
+// The maximal output bitrate in bits per second, for recordings in more than 2160p.
+constexpr uint32_t kMaxBitrate = 100000000;
 }  // namespace
 
 //static
@@ -271,7 +270,8 @@ void EncodeInterface::Initialize(const C2String& name, const SupportedCapabiliti
                                                  C2Config::LEVEL_AVC_3, C2Config::LEVEL_AVC_3_1,
                                                  C2Config::LEVEL_AVC_3_2, C2Config::LEVEL_AVC_4,
                                                  C2Config::LEVEL_AVC_4_1, C2Config::LEVEL_AVC_4_2,
-                                                 C2Config::LEVEL_AVC_5, C2Config::LEVEL_AVC_5_1})})
+                                                 C2Config::LEVEL_AVC_5, C2Config::LEVEL_AVC_5_1,
+                                                 C2Config::LEVEL_AVC_5_2, C2Config::LEVEL_AVC_6})})
                         .withSetter(H264ProfileLevelSetter, mInputVisibleSize, mFrameRate, mBitrate)
                         .build());
     } else if (caps.codec == VideoCodec::VP8) {

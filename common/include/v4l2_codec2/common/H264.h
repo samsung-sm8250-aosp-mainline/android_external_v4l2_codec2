@@ -37,6 +37,7 @@ constexpr H264LevelLimits kH264Limits[] = {
         {C2Config::LEVEL_AVC_5, 589824, 22080, 135000000},
         {C2Config::LEVEL_AVC_5_1, 983040, 36864, 240000000},
         {C2Config::LEVEL_AVC_5_2, 2073600, 36864, 240000000},
+        {C2Config::LEVEL_AVC_6, 4177920, 139264, 240000000},
 };
 
 uint32_t maxFramerateForLevelH264(C2Config::level_t level, const ui::Size& videoSize);
