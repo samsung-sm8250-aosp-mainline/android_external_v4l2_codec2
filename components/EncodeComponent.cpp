@@ -640,10 +640,10 @@ bool EncodeComponent::updateEncodingParameters() {
     if (mFramerate != framerate) {
         ALOG_ASSERT(framerate > 0u);
         ALOGV("Setting framerate to %u", framerate);
+        // The framerate only guides rate control and resource votes, and the device may refuse it
+        // while others use it as well. That is no reason to abort: go on with the current one.
         if (!mEncoder->setFramerate(framerate)) {
-            ALOGE("Requesting framerate change failed");
-            reportError(C2_CORRUPTED);
-            return false;
+            ALOGW("Requesting framerate change failed");
         }
         mFramerate = framerate;
     }

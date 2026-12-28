@@ -29,12 +29,12 @@ constexpr size_t k4KArea = 3840 * 2160;
 constexpr size_t kInputBufferSizeFor1080p = 16 * 1024 * 1024;  // 16MB
 // Input bitstream buffer size for up to 4k streams.
 constexpr size_t kInputBufferSizeFor4K = 4 * kInputBufferSizeFor1080p;
+// Input bitstream buffer size for larger streams. All the input buffers are mapped to the decoder
+// at once, and must leave address space for the frames, which are 36 MB each at 6528x3672.
+constexpr size_t kInputBufferSizeAbove4K = 16 * 1024 * 1024;  // 16MB
 
 size_t calculateInputBufferSize(size_t area) {
-    if (area > k4KArea) {
-        ALOGW("Input buffer size for video size (%zu) larger than 4K (%zu) might be too small.",
-              area, k4KArea);
-    }
+    if (area > k4KArea) return kInputBufferSizeAbove4K;
 
     // Enlarge the input buffer for 4k video
     if (area > k1080pArea) return kInputBufferSizeFor4K;
@@ -133,7 +133,7 @@ DecodeInterface::DecodeInterface(const std::string& name,
     }
 
     // In case of no supported profile or uninitialized device maxSize is set to default
-    if (maxSize == ui::Size(1, 1)) maxSize = ui::Size(4096, 4096);
+    if (maxSize == ui::Size(1, 1)) maxSize = ui::Size(8192, 8192);
 
     if (profiles.empty()) {
         ALOGW("No supported profiles for H264 codec");
