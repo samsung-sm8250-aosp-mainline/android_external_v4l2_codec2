@@ -246,9 +246,14 @@ void VideoFramePool::getVideoFrameTask() {
         }
     }
 
-    if (err == C2_TIMED_OUT || err == C2_BLOCKING) {
-        ALOGV("%s(): fetchGraphicBlock() timeout, waiting %zuus (%zu retry)", __func__, sDelay,
-              sNumRetries + 1);
+    if (err != C2_OK) {
+        if (err == C2_TIMED_OUT || err == C2_BLOCKING) {
+            ALOGV("%s(): fetchGraphicBlock() timeout, waiting %zuus (%zu retry)", __func__, sDelay,
+                  sNumRetries + 1);
+        } else if (err != mLastFetchError) {
+            ALOGW("%s(): Failed to fetch block, err=%d, retrying", __func__, err);
+        }
+        mLastFetchError = err;
         mFetchTaskRunner->PostDelayedTask(
                 FROM_HERE, ::base::BindOnce(&VideoFramePool::getVideoFrameTask, mFetchWeakThis),
                 ::base::TimeDelta::FromMicroseconds(sDelay));
@@ -262,10 +267,7 @@ void VideoFramePool::getVideoFrameTask() {
     sNumRetries = 0;
     sDelay = kFetchRetryDelayInit;
 
-    if (err != C2_OK) {
-        ALOGE("%s(): Failed to fetch block, err=%d", __func__, err);
-        return;
-    }
+    mLastFetchError = C2_OK;
 
     ALOG_ASSERT(block != nullptr);
     std::unique_ptr<VideoFrame> frame = VideoFrame::Create(std::move(block));

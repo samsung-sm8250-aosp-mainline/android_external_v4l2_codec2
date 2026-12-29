@@ -602,6 +602,12 @@ void V4L2Decoder::flush() {
         return;
     }
 
+    while (!mDecodeRequests.empty()) {
+        auto request = std::move(mDecodeRequests.front());
+        mDecodeRequests.pop();
+        std::move(request.decodeCb).Run(VideoDecoder::DecodeStatus::kAborted);
+    }
+
     // Call all pending callbacks.
     for (auto& item : mPendingDecodeCbs) {
         std::move(item.second).Run(VideoDecoder::DecodeStatus::kAborted);

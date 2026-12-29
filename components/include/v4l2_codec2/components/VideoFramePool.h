@@ -71,6 +71,8 @@ private:
 
     GetVideoFrameCB mOutputCb;
 
+    c2_status_t mLastFetchError = C2_OK;
+
     scoped_refptr<::base::SequencedTaskRunner> mClientTaskRunner;
     ::base::Thread mFetchThread{"VideoFramePoolFetchThread"};
     scoped_refptr<::base::SequencedTaskRunner> mFetchTaskRunner;
