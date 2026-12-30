@@ -105,6 +105,10 @@ protected:
 
     // Fetch a new output buffer from the output block pool with specified |size|.
     void fetchOutputBlock(uint32_t size, std::unique_ptr<BitstreamBuffer>* buffer);
+    // Copy the encoded |data| to a block of about its size. Returns nullptr if that does not save
+    // much compared to the |bufferSize| it takes now, or if there is no memory for the copy.
+    std::shared_ptr<C2LinearBlock> copyToCompactBlock(const C2ConstLinearBlock& data,
+                                                      size_t bufferSize);
 
     // Called on the encoder thread when the encoder is done using an input buffer.
     void onInputBufferDone(uint64_t index);

@@ -9,6 +9,7 @@
 #include <v4l2_codec2/components/EncodeComponent.h>
 
 #include <inttypes.h>
+#include <string.h>
 
 #include <algorithm>
 #include <utility>
@@ -37,6 +38,9 @@ using android::hardware::graphics::common::V1_0::BufferUsage;
 namespace android {
 
 namespace {
+// The smallest block to return encoded data in.
+constexpr size_t kMinCompactBlockSize = 16 * 1024;
+
 // Create an input frame from the specified graphic block.
 std::unique_ptr<VideoEncoder::InputFrame> createInputFrame(
         const C2ConstGraphicBlock& block, VideoPixelFormat format,
@@ -798,6 +802,32 @@ void EncodeComponent::fetchOutputBlock(uint32_t size, std::unique_ptr<BitstreamB
     *buffer = std::make_unique<BitstreamBuffer>(std::move(block), 0, size);
 }
 
+std::shared_ptr<C2LinearBlock> EncodeComponent::copyToCompactBlock(const C2ConstLinearBlock& data,
+                                                                   size_t bufferSize) {
+    ATRACE_CALL();
+    // Few different sizes, so that the block pool can reuse the blocks.
+    size_t capacity = kMinCompactBlockSize;
+    while (capacity < data.size()) capacity *= 2;
+    if (capacity > bufferSize / 2) return nullptr;
+
+    std::shared_ptr<C2LinearBlock> block;
+    c2_status_t status = mOutputBlockPool->fetchLinearBlock(
+            capacity, C2MemoryUsage(C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE), &block);
+    if (status != C2_OK) {
+        ALOGW("Failed to fetch compact block (error: %d)", status);
+        return nullptr;
+    }
+
+    C2ReadView readView = data.map().get();
+    C2WriteView writeView = block->map().get();
+    if (readView.error() != C2_OK || writeView.error() != C2_OK) {
+        ALOGW("Failed to map blocks to copy the encoded data");
+        return nullptr;
+    }
+    memcpy(writeView.data(), readView.data(), data.size());
+    return block;
+}
+
 void EncodeComponent::onInputBufferDone(uint64_t index) {
     ALOGV("%s(): Input buffer done (index: %" PRIu64 ")", __func__, index);
     ALOG_ASSERT(mEncoderTaskRunner->RunsTasksInCurrentSequence());
@@ -849,6 +879,12 @@ void EncodeComponent::onOutputBufferDone(size_t dataSize, int64_t timestamp, boo
 
     C2ConstLinearBlock constBlock =
             buffer->dmabuf->share(buffer->dmabuf->offset(), dataSize, C2Fence());
+
+    // The client keeps every block it has not read yet, without a limit. Do not let a few
+    // kilobytes hold a buffer that is large enough for the worst frame.
+    if (std::shared_ptr<C2LinearBlock> compact = copyToCompactBlock(constBlock, buffer->size)) {
+        constBlock = compact->share(0, dataSize, C2Fence());
+    }
 
     // If no CSD (content-specific-data, e.g. SPS for H.264) has been submitted yet, we expect this
     // output block to contain CSD. We only submit the CSD once, even if it's attached to each key
