@@ -19,27 +19,11 @@
 namespace android {
 namespace {
 
-constexpr size_t k1080pArea = 1920 * 1088;
-constexpr size_t k4KArea = 3840 * 2160;
-// Input bitstream buffer size for up to 1080p streams.
-// Set it to 2MB since it is possible for the encoded bitstream to exceed the size of 1MB
-// when using higher bitrates, like 1Mb/s on slower devices. Also, this brings up compability
-// with the Chrome browser as it is using 2MB buffer size for a 1080p stream, ref:
-// https://source.chromium.org/chromium/chromium/src/+/main:media/gpu/gpu_video_encode_accelerator_helpers.cc;l=25
-constexpr size_t kInputBufferSizeFor1080p = 16 * 1024 * 1024;  // 16MB
-// Input bitstream buffer size for up to 4k streams.
-constexpr size_t kInputBufferSizeFor4K = 4 * kInputBufferSizeFor1080p;
-// Input bitstream buffer size for larger streams. All the input buffers are mapped to the decoder
-// at once, and must leave address space for the frames, which are 36 MB each at 6528x3672.
-constexpr size_t kInputBufferSizeAbove4K = 16 * 1024 * 1024;  // 16MB
-
-size_t calculateInputBufferSize(size_t area) {
-    if (area > k4KArea) return kInputBufferSizeAbove4K;
-
-    // Enlarge the input buffer for 4k video
-    if (area > k1080pArea) return kInputBufferSizeFor4K;
-    return kInputBufferSizeFor1080p;
-}
+// Input bitstream buffer size for streams of any resolution. The largest H.264 frames are not far
+// from the size of the uncompressed ones, which take 12 MB at 4K. All the input buffers are mapped
+// to the decoder at once, and it only has 3.5 GB of address space for all streams that are open at
+// the same time. The frames need it too: 36 MB each at 6528x3672.
+constexpr size_t kInputBufferSize = 16 * 1024 * 1024;  // 16MB
 }  // namespace
 
 // static
@@ -99,10 +83,8 @@ C2R DecodeInterface::MergedColorAspectsSetter(bool /* mayBlock */,
 // static
 C2R DecodeInterface::MaxInputBufferSizeCalculator(
         bool /* mayBlock */, C2P<C2StreamMaxBufferSizeInfo::input>& me,
-        const C2P<C2StreamPictureSizeInfo::output>& size) {
-    size_t calculatedSize = calculateInputBufferSize(size.v.width * size.v.height);
-
-    if (me.v.value < calculatedSize) me.set().value = calculatedSize;
+        const C2P<C2StreamPictureSizeInfo::output>& /* size */) {
+    if (me.v.value < kInputBufferSize) me.set().value = kInputBufferSize;
 
     return C2R::Ok();
 }
@@ -330,7 +312,7 @@ DecodeInterface::DecodeInterface(const std::string& name,
 
     addParameter(
             DefineParam(mMaxInputSize, C2_PARAMKEY_INPUT_MAX_BUFFER_SIZE)
-                    .withDefault(new C2StreamMaxBufferSizeInfo::input(0u, kInputBufferSizeFor1080p))
+                    .withDefault(new C2StreamMaxBufferSizeInfo::input(0u, kInputBufferSize))
                     .withFields({
                             C2F(mMaxInputSize, value).any(),
                     })
