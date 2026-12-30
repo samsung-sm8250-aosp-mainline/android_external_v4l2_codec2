@@ -10,11 +10,14 @@
 
 #include <linux/dma-buf.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/ioctl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <vector>
 
+#include <C2PlatformSupport.h>
 #include <base/bind.h>
 #include <base/files/scoped_file.h>
 #include <base/memory/ptr_util.h>
@@ -53,6 +56,37 @@ void syncDmaBufForDevice(int fd) {
     if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
         ALOGW("DMA_BUF_IOCTL_SYNC end failed: %d", errno);
     }
+}
+
+// Copy |buffer| to the start of a new block of at least |capacity| bytes. Returns null on failure.
+std::unique_ptr<ConstBitstreamBuffer> copyToLargerBlock(const ConstBitstreamBuffer& buffer,
+                                                        size_t capacity) {
+    std::shared_ptr<C2BlockPool> pool;
+    c2_status_t status = GetCodec2BlockPool(C2BlockPool::BASIC_LINEAR, nullptr, &pool);
+    if (status != C2_OK) {
+        ALOGE("Failed to get the linear block pool: %d", status);
+        return nullptr;
+    }
+
+    std::shared_ptr<C2LinearBlock> block;
+    status = pool->fetchLinearBlock(capacity, {C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE},
+                                    &block);
+    if (status != C2_OK) {
+        ALOGE("Failed to allocate an input block of %zu bytes: %d", capacity, status);
+        return nullptr;
+    }
+
+    C2ReadView source = buffer.dmabuf.map().get();
+    C2WriteView target = block->map().get();
+    if (source.error() != C2_OK || target.error() != C2_OK || source.capacity() < buffer.size ||
+        target.capacity() < buffer.size) {
+        ALOGE("Failed to map the input blocks");
+        return nullptr;
+    }
+    memcpy(target.base(), source.data(), buffer.size);
+
+    return std::make_unique<ConstBitstreamBuffer>(
+            buffer.id, block->share(0, buffer.size, C2Fence()), 0, buffer.size);
 }
 
 // Extra buffers for transmitting in the whole video pipeline.
@@ -257,6 +291,7 @@ bool V4L2Decoder::setupInputFormat(const uint32_t inputPixelFormat, const size_t
         return false;
     }
     ALOG_ASSERT(format->fmt.pix_mp.pixelformat == inputPixelFormat);
+    mInputBufferSize = format->fmt.pix_mp.plane_fmt[0].sizeimage;
 
     if (mInputQueue->allocateBuffers(kNumInputBuffers, V4L2_MEMORY_DMABUF) == 0) {
         ALOGE("Failed to allocate input buffer.");
@@ -518,7 +553,20 @@ void V4L2Decoder::pumpDecodeRequest() {
             return;
         }
 
-        auto dma_buf_id = getDmabufId(mDecodeRequests.front().buffer->dmabuf.handle()->data[0]);
+        // In the block model a client brings blocks of its own, only as large as their content. The
+        // framework does so for thumbnails. The driver refuses a buffer below the size it asked for.
+        auto& nextBuffer = mDecodeRequests.front().buffer;
+        const off_t dmabufSize = lseek(nextBuffer->dmabuf.handle()->data[0], 0, SEEK_END);
+        if (!mIsSecure && dmabufSize >= 0 && static_cast<size_t>(dmabufSize) < mInputBufferSize) {
+            auto copy = copyToLargerBlock(*nextBuffer, mInputBufferSize);
+            if (!copy) {
+                onError();
+                return;
+            }
+            nextBuffer = std::move(copy);
+        }
+
+        auto dma_buf_id = getDmabufId(nextBuffer->dmabuf.handle()->data[0]);
         if (!dma_buf_id) {
             ALOGE("Failed to get dmabuf id");
             onError();

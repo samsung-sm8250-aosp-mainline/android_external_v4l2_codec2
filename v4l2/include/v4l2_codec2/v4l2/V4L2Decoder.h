@@ -124,6 +124,8 @@ private:
     // access frames in order to provide extra meta information (like checking
     // for pending DRC).
     bool mIsSecure;
+    // The size the driver asks for each input buffer to have.
+    size_t mInputBufferSize = 0;
     VideoCodec mCodec;
 
     // Tracks the last DMA buffer ID which was used for a given V4L2 input
